@@ -46,6 +46,7 @@ agendado nunca sai. Ver `docs/scenarios.md` §5 e §6.
 | GET     | `/baas-wallet-transactions-webservice/v1/wallet/internal/transfer/status`            | `api/internal-transfer-status` | Status de transferência interna         |
 | POST/GET| `/baas-wallet-transactions-webservice/v1/spb/transfer`                               | `api/spb-transfer`           | TED SPB (envio + consulta)                |
 | GET     | `/baas/v2/pix/payment/status`                                                        | `api/pix-payment-status-baas`| Status pagamento Pix (BaaS)               |
+| GET     | `/pix/v2/receivement/v2/status`                                                      | `api/receivement-status`     | Status recebimento Pix (V2; MED via sufixo) |
 | GET     | `/pix/v1/payment/pi/status`                                                          | `api/pix-payment-status-old` | Status pagamento Pix (legado)             |
 | GET     | `/v5/merchant/balance`                                                               | `api/balance`                | `saldo`                                   |
 | GET     | `/baas-walletreports/v1/wallet/balance`                                              | `api/wallet-balance`         | Saldo por documento                       |
@@ -111,3 +112,19 @@ A geração da resposta vive em `App\Core\Cslabs::<operacao>Response()`. Para ad
 2. Criar o arquivo em `app/streams/api/<nome>.php` seguindo o padrão acima.
 3. Adicionar o método `<operacao>Response` em `App\Core\Cslabs`.
 4. Atualizar este catálogo.
+
+## MED 2.0 — `medRootEndToEndId` (catálogo Pix 5.13.1)
+
+Campo **aditivo e opcional**, só em devolução MED de camada subsequente. Sem o marcador a **chave não existe** (não é `null`) e o comportamento é idêntico ao anterior.
+
+| Superfície | Onde sai | Como liga |
+|---|---|---|
+| Webhook `pix-payment-out` | `body.medRootEndToEndId` | `MED-ROOT` em `description` ou `remittanceInformation` do `POST .../pix/payment` |
+| `GET .../pix/payment/status` (V1 alias e V2) | `body.medRootEndToEndId` | gravado no `state` do pagamento; o GET e o replay por `clientCode` herdam |
+| Webhook `pix-payment-in` | `body.medRootEndToEndId` | pagar um QR **dinâmico** com `MED-ROOT` em `remittanceInformation` (viaja como `infoPagador` até `settleDynamicBrcode`) |
+| `GET /pix/v2/receivement/v2/status` | `body.medRootEndToEndId` | `transactionId` terminado em `MEDROOT` — sufixo que o webhook `pix-payment-in` MED põe no `id`; sem estado |
+
+- A raiz é **sempre derivada** do `endToEndId` (`Cslabs::medRootEndToEndId`), nunca informada, e sempre diferente dele. Saída, entrada e GET de recebimento derivam a mesma raiz do mesmo e2e.
+- No `pix-payment-in` MED, `id` = e2e + `MEDROOT`. O `endToEndId` do corpo segue sem sufixo.
+- Fora do escopo: `pix-reversal-in/out` e saldo bloqueado.
+- Smoke: `tests/med_root_smoke.php` (funcional).

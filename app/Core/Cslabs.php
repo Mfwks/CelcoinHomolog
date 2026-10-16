@@ -856,6 +856,42 @@ class Cslabs
         ];
     }
 
+    /*
+     * MED 2.0 / medRootEndToEndId (catálogo Pix 5.13.1). Campo ADITIVO e opcional:
+     * só existe em devolução MED de camada subsequente do grafo; Pix comum não o traz.
+     *
+     * Marcador `MED-ROOT` em `description` ou `remittanceInformation` liga o cenário.
+     * Sem marcador a CHAVE nem aparece (não é `null`) — a Celcoin real omite, e um
+     * consumidor que testa `isset` não pode enxergar diferença nas baterias antigas.
+     *
+     * A raiz é SEMPRE derivada do endToEndId (nunca informada pelo testador) e sempre
+     * diferente dele. Mantém a data do e2e de origem para parecer da mesma família.
+     */
+    public const MED_ROOT_MARKER = 'MED-ROOT';
+
+    /** Sufixo do id do webhook pix-payment-in: é por ele que o GET de recebimento (sem payload nem estado) sabe que é MED. */
+    public const MED_ROOT_ID_SUFFIX = 'MEDROOT';
+
+    public static function hasMedRootMarker(mixed ...$values): bool
+    {
+        foreach ($values as $value) {
+            if (is_string($value) && stripos($value, self::MED_ROOT_MARKER) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static function medRootEndToEndId(string $endToEndId): string
+    {
+        $datetime = preg_match('/^E\d{8}(\d{12})/', $endToEndId, $m) ? $m[1] : date('YmdHi');
+        $root = 'E13935893' . $datetime . strtoupper(substr(hash('sha256', 'med-root|' . $endToEndId), 0, 11));
+
+        // Por construção já difere (sufixo vem de hash); a guarda cobre o acaso e o e2e fora do padrão.
+        return $root === $endToEndId ? substr($root, 0, -1) . ($root[-1] === '0' ? '1' : '0') : $root;
+    }
+
     public static function pixPaymentResponse(array $payload): array
     {
         $scenario = self::scenarioFromPayload($payload, [
@@ -2052,6 +2088,13 @@ class Cslabs
          * existem, e aí não há ponteiro nenhum para a cobrança.
          */
         $id = (string) ($pagamento['endToEndId'] ?? gerarHashMock());
+        // MED: o marcador viaja em remittanceInformation (vira infoPagador aqui). O id ganha
+        // sufixo para o GET de recebimento reconhecer o cenário sem estado — ver MED_ROOT_ID_SUFFIX.
+        $medRoot = self::hasMedRootMarker($pagamento['infoPagador'] ?? null);
+        $medRootId = $medRoot ? self::medRootEndToEndId($id) : null;
+        if ($medRoot) {
+            $id .= self::MED_ROOT_ID_SUFFIX;
+        }
         $webhookBody = [
             'id' => $id,
             'amount' => (float) ($pagamento['valor'] ?? 0),
@@ -2069,6 +2112,9 @@ class Cslabs
             'oldBalance' => 9754.23,
             'transactionIdBRCode' => (string) ($ref['transactionId'] ?? ''),
         ];
+        if ($medRootId !== null) {
+            $webhookBody['medRootEndToEndId'] = $medRootId;
+        }
 
         /*
          * O escopo do dono vale para a INSCRIÇÃO também, não só para a gravação.

@@ -95,6 +95,12 @@ if (($response['status'] ?? null) === 'SUCCESS') {
         ],
     ];
 
+    // MED 2.0: aditivo — a chave só existe com o marcador. Gravada no state para o
+    // GET de status e o replay herdarem o mesmo valor (ver Cslabs::medRootEndToEndId).
+    if (Cslabs::hasMedRootMarker($body['description'] ?? null, $body['remittanceInformation'] ?? null)) {
+        $state['body']['medRootEndToEndId'] = Cslabs::medRootEndToEndId($endToEndId);
+    }
+
     /*
      * O bloco `body` vale para OS DOIS paths, não só o V2: a v1 lê
      * $retorno->body->id / ->body->endToEndId / ->body->debitParty->account
@@ -138,7 +144,9 @@ if (($response['status'] ?? null) === 'SUCCESS') {
         'currentBalance' => 19814.54,
         'oldBalance' => 19954.54,
         'dataInsercao' => date(DATE_ATOM),
-    ]);
+    ] + (isset($state['body']['medRootEndToEndId'])
+        ? ['medRootEndToEndId' => $state['body']['medRootEndToEndId']]
+        : []));
 
     Cslabs::scheduleWebhook('pix-payment-out', $webhookPayload, 2, $webhookUrl);
 } elseif (($response['status'] ?? null) === 'ERROR') {
