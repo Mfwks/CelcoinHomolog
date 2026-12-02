@@ -33,6 +33,9 @@ $web->add('/baas-webhookmanager/v1/webhook/subscription/{entity}','api/webhook-s
 $web->add('/cslabs/webhook/dispatch','api/webhook-dispatch');
 $web->add('/cslabs/webhook/flush','api/webhook-flush');
 $web->add('/cslabs/webhook/diagnostico','api/webhook-diagnostico');
+// Arma a recusa do próximo DELETE de uma cobrança (V1 ou V2) — BOL-005. Gatilho
+// do mock, não existe na Celcoin. Ver docs/scenarios.md §10.
+$web->add('/cslabs/charge/{ref}/armar-recusa-cancelamento','api/charge-armar-recusa');
 
 # Pix reverse
 $web->add('/baas-wallet-transactions-webservice/v1/pix/reverse','api/pix-reverse-baas');

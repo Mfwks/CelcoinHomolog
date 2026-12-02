@@ -698,3 +698,96 @@ Celcoin a quem não pediu nada.
 3. Escreva a asserção **negativa** junto: o caso que hoje passa e deveria falhar.
 4. Rode a mutação — reintroduza a leniência e confirme que o teste cai. Se não cair,
    o teste não guarda nada.
+
+## 10. Recusa de cancelamento de cobrança (BOL-005) — armada e natural
+
+Pedido em `sustenance/dev/briefings/2026-12-01-simulador-cenarios-ausentes-normalizadora.md`
+(C1, C2, C3). O BOL-005 passou a gravar `status=2` **só depois do OK da Celcoin**, nos
+dois caminhos — o V1 (`BoletoCelcoinApi::cancelarBoletoCobrancaApi`) decide pelo
+**código HTTP**, o V2 (`ChargeService::cancelar`) pela exceção que o
+`CelcoinV2HttpClient` lança em qualquer não-2xx. O ramo que importa é o da **recusa**,
+e até aqui o mock aceitava todo `DELETE` de cobrança existente — inclusive de cobrança
+já paga.
+
+### C1 — recusa armada por cobrança
+
+O id da cobrança nasce no app, então o cenário por palavra-chave no `externalId`
+(§8) não serve. O gatilho arma a recusa **do próximo `DELETE`** de uma cobrança já
+emitida:
+
+```bash
+# arma (403 — o padrão)
+curl -X POST "$BASE/cslabs/charge/0000010474/armar-recusa-cancelamento" \
+     -H 'Content-Type: application/json' -d '{"http":403}'
+
+# arma com envelope de erro e código escolhido (400)
+curl -X POST "$BASE/cslabs/charge/<txid>/armar-recusa-cancelamento" \
+     -H 'Content-Type: application/json' \
+     -d '{"http":400,"errorCode":"CBE999","message":"Recusa de ensaio"}'
+
+curl      "$BASE/cslabs/charge/<ref>/armar-recusa-cancelamento"   # consulta
+curl -X DELETE "$BASE/cslabs/charge/<ref>/armar-recusa-cancelamento"   # desarma
+```
+
+- `{ref}`: `transactionId`, `externalId`, linha digitável ou código de barras — o
+  mesmo resolvedor do `/pagar`.
+- **Não precisa de bearer**: grava no escopo do **dono** da cobrança, que é o mesmo
+  em que o `DELETE` do app chega.
+- **Uso único**: o primeiro `DELETE` (pela rota V1 **ou** V2) consome a recusa.
+- Recusado, o registro **não muda** e **nenhum `charge-canceled` sai**. A cobrança
+  segue viva — pagável pelo `/baas/v2/charge/{ref}/pagar`.
+- A recusa armada fica numa entidade própria (`charge_cancel_refusals`), não no
+  registro da cobrança: o `GET` do consumidor não enxerga a mão do mock.
+- `http` aceita só `400` ou `403`; outro valor → `422 CSLAB422`, nada armado.
+
+### C2 — recusa natural
+
+`DELETE` de cobrança **já paga** (`PAID`) ou **já cancelada** → `400`, envelope de
+erro, `errorCode CSLAB409`, registro intacto, sem webhook. Cobre "o cliente pagou
+enquanto o operador cancelava" sem armar nada. ⚠️ Mudança de comportamento: antes o
+mock cancelava cobrança paga e aceitava cancelar duas vezes.
+
+### ⚠️ Forma da recusa — o que é medido e o que é INFERIDO
+
+| forma | corpo | origem |
+|---|---|---|
+| `403` | `{"statusCode":403,"message":"Forbidden"}` | **corpo MEDIDO**, literal — totalis, `DELETE /baas/v2/charge/{txid}`, 21× jun–set (`sustenance/totalis/2026/10-16-charge-nao-creditado-conta848/webhook-logs-raw.txt`). Mas o 18/08 mostrou que vinha do app chamando a rota **V2** para cobrança **V1**: a **circunstância** (recusa pela rota certa) é inferida. |
+| `400` | `{"version":…,"status":"ERROR","error":{"errorCode":…,"message":…}}` | **INFERIDO** por inteiro — envelope padrão de erro da família. `version` `1.2.0` na rota V1 (a do `CDE001` medido) e `1.0.0` na V2. Código padrão é do **mock** (`CSLAB409`), não um CDE inventado. |
+
+**Recusa de cobrança registrada, pela rota certa, nunca foi capturada.** Bateria
+verde aqui prova que o app trata a recusa; não prova que a Celcoin recusa desse jeito.
+
+### C3 — `/pagar` e o `charge-in` de cobrança V1 (conferido, sem mudança)
+
+Medido no fio, por receptor de verdade no smoke: cobrança emitida por
+`POST /api-integration-baas-webservice/v1/charge` é achada pelo `/pagar` pelo
+`externalId`, e o `charge-in` sai para a inscrição feita em
+`/baas-webhookmanager/v1/webhook/subscription` com
+`Authorization: Basic base64(login:pwd)` — desde que a inscrição traga
+`"auth":{"type":"basic",…}`, que é o que `Celcoin::cadastrarWebhook` e
+`CelcoinV2WebhookService::authPayload` mandam.
+
+⚠️ **A inscrição e a cobrança têm de estar no MESMO `client_id`.** O escopo é
+`sha256(client_id|client_secret)` do `/v5/token`. Com `CELCOIN_V2=1`,
+`./yii celcoin/cadastrar-webhook` vai pelo `CelcoinV2WebhookService` — credencial
+**V2** (`CELCOIN_V2_CLIENT_ID`, que cai no `CELCOIN_CLIENT_ID` só se ausente). A
+cobrança V1 é emitida com a credencial **V1**. Se as duas diferirem, o `charge-in`
+da cobrança V1 procura inscrição no escopo V1, não acha e fica `skipped` (visível no
+painel, com `reason`). Na homologação com V1 e V2 lado a lado: **use o mesmo par
+fictício** em `CELCOIN_CLIENT_ID`/`_SECRET` e `CELCOIN_V2_CLIENT_ID`/`_SECRET`.
+
+### Cobertura
+
+`tests/charge_cancel_refusal_smoke.php` (41 asserções, funcional; sobe também um
+`php -S` receptor que grava o `Authorization` recebido). Mutações conferidas:
+
+| mutação | asserções que caem |
+|---|---|
+| rota V1 não consulta a recusa | 15 |
+| recusa armada não é consumida (deixa de ser uso único) | 4 |
+| sem C2 (paga/cancelada voltam a cancelar) | 7 |
+| `sendJsonRequest` não monta o `Basic` | 1 |
+
+Internals: `Cslabs::armChargeCancelRefusal()`, `disarmChargeCancelRefusal()`,
+`chargeCancelRefusalState()` e `chargeCancelRefusal($txid, 'v1'|'v2')` — esta é
+chamada pelas duas rotas **antes** de `applyChargeCancellation()`.

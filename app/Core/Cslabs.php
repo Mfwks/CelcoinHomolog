@@ -2858,6 +2858,11 @@ class Cslabs
         }
 
         $txid = (string) ($record['transactionId'] ?? '');
+
+        if (($recusa = self::chargeCancelRefusal($txid, 'v1')) !== null) {
+            return $recusa;
+        }
+
         $response = self::applyChargeCancellation($txid, (string) ($payload['reason'] ?? ''));
 
         if (($response['status'] ?? null) === 'ERROR') {
@@ -2917,6 +2922,203 @@ class Cslabs
         );
 
         return $response;
+    }
+
+    /*
+     * Recusa de cancelamento — o ramo que o BOL-005 precisa ver rodar e que o
+     * mock, até 12/2026, nunca produzia: todo DELETE de cobrança existente era
+     * aceito. Pedido em `sustenance/dev/briefings/2026-12-01-simulador-cenarios-
+     * ausentes-normalizadora.md` (C1 e C2).
+     *
+     * Duas fontes de recusa, nesta ordem:
+     *
+     *   C1 — ARMADA. `POST /cslabs/charge/{ref}/armar-recusa-cancelamento` grava
+     *        uma linha em `charge_cancel_refusals`, no escopo do DONO da cobrança
+     *        (quem emitiu, com bearer — é o mesmo escopo em que o DELETE do app
+     *        chega). O primeiro DELETE consome a linha: uso único.
+     *   C2 — NATURAL. Cobrança já paga ou já cancelada não se cancela de novo.
+     *
+     * Entidade separada, e não um campo no registro da cobrança, para que o
+     * gatilho de teste não vaze para o GET (`chargeFetchBody`) nem para o
+     * webhook — o consumidor não pode enxergar a mão do mock.
+     *
+     * ## Forma da recusa — o que é medido e o que é inferido
+     *
+     * 403: corpo MEDIDO, literal — totalis, `DELETE /baas/v2/charge/{txid}`,
+     *      `{ "statusCode": 403, "message": "Forbidden" }` (14/09/2026 e outros 20;
+     *      `sustenance/totalis/2026/10-16-charge-nao-creditado-conta848/`). É o 403
+     *      de gateway, a mesma família do 404 do GET V1. Mas o 18/08 mostrou que
+     *      ele vinha do app chamando a rota V2 para cobrança V1 — então o CORPO é
+     *      real e a CIRCUNSTÂNCIA (recusa de cobrança pela rota certa) é inferida.
+     * 400: INFERIDO por inteiro — o envelope de erro padrão da família, com
+     *      código do MOCK (`CSLAB409`) por padrão. Quem arma pode passar
+     *      `errorCode`/`message` para ensaiar um código específico.
+     *
+     * Recusa de cobrança registrada, pela rota certa, nunca foi capturada.
+     * docs/scenarios.md §10 repete isto para quem testa.
+     */
+    public const CHARGE_CANCEL_REFUSAL_HTTP = [400, 403];
+
+    /**
+     * Arma a recusa do próximo DELETE de uma cobrança. `$referencia` é qualquer
+     * coisa que o `findCharge` resolve (txid, externalId, linha, barras).
+     * Devolve `['http' => int, 'body' => array]`.
+     */
+    public static function armChargeCancelRefusal(string $referencia, array $opcoes = []): array
+    {
+        $localizada = self::findCharge($referencia);
+
+        if ($localizada === null) {
+            return ['http' => 404, 'body' => self::chargeTriggerNotFound()];
+        }
+
+        $http = (int) ($opcoes['http'] ?? 403);
+
+        if (!in_array($http, self::CHARGE_CANCEL_REFUSAL_HTTP, true)) {
+            return ['http' => 422, 'body' => [
+                'status' => 'ERROR',
+                'version' => '1.0.0',
+                'error' => [
+                    'errorCode' => 'CSLAB422',
+                    'message' => 'http deve ser 400 ou 403 — veio ' . var_export($opcoes['http'] ?? null, true) . '.',
+                ],
+            ]];
+        }
+
+        $armada = [
+            'transactionId' => $localizada['transactionId'],
+            'http' => $http,
+            'armedAt' => date(DATE_ATOM),
+        ];
+
+        // errorCode/message só têm onde morar no 400: o 403 é o corpo medido, literal.
+        if ($http === 400) {
+            $armada['errorCode'] = trim((string) ($opcoes['errorCode'] ?? '')) ?: 'CSLAB409';
+            $armada['message'] = trim((string) ($opcoes['message'] ?? ''))
+                ?: 'Cancelamento recusado (recusa armada no simulador).';
+        }
+
+        self::writeEntity('charge_cancel_refusals', $localizada['transactionId'], $armada, $localizada['clientId']);
+
+        return ['http' => 200, 'body' => [
+            'status' => 'SUCCESS',
+            'version' => '1.0.0',
+            'body' => self::chargeRefusalView($localizada, $armada),
+        ]];
+    }
+
+    /** Desarma sem consumir. Idempotente: desarmar o que não está armado é 200. */
+    public static function disarmChargeCancelRefusal(string $referencia): array
+    {
+        $localizada = self::findCharge($referencia);
+
+        if ($localizada === null) {
+            return ['http' => 404, 'body' => self::chargeTriggerNotFound()];
+        }
+
+        $estava = self::readEntity('charge_cancel_refusals', $localizada['transactionId'], $localizada['clientId']);
+        self::deleteEntity('charge_cancel_refusals', $localizada['transactionId'], $localizada['clientId']);
+
+        $view = self::chargeRefusalView($localizada, null);
+        $view['estavaArmada'] = is_array($estava);
+
+        return ['http' => 200, 'body' => ['status' => 'SUCCESS', 'version' => '1.0.0', 'body' => $view]];
+    }
+
+    /** Consulta o estado da recusa (GET na rota de controle), sem efeito colateral. */
+    public static function chargeCancelRefusalState(string $referencia): array
+    {
+        $localizada = self::findCharge($referencia);
+
+        if ($localizada === null) {
+            return ['http' => 404, 'body' => self::chargeTriggerNotFound()];
+        }
+
+        $armada = self::readEntity('charge_cancel_refusals', $localizada['transactionId'], $localizada['clientId']);
+
+        return ['http' => 200, 'body' => [
+            'status' => 'SUCCESS',
+            'version' => '1.0.0',
+            'body' => self::chargeRefusalView($localizada, is_array($armada) ? $armada : null),
+        ]];
+    }
+
+    /**
+     * Decide se o DELETE desta cobrança é recusado. Chamado pelas DUAS rotas
+     * (V1 por externalId, V2 por txid) depois de achar o registro e ANTES de
+     * `applyChargeCancellation` — recusa não muda o registro nem agenda webhook.
+     *
+     * Consome a recusa armada (uso único). Devolve `['http','body']` ou null.
+     * `$rota` ('v1'|'v2') só escolhe o `version` do envelope de 400.
+     */
+    public static function chargeCancelRefusal(string $txid, string $rota): ?array
+    {
+        $charge = self::readEntity('charges', $txid);
+
+        if (!is_array($charge)) {
+            return null;
+        }
+
+        $armada = self::readEntity('charge_cancel_refusals', $txid);
+
+        if (is_array($armada)) {
+            self::deleteEntity('charge_cancel_refusals', $txid);
+
+            return self::chargeCancelRefusalResponse(
+                (int) ($armada['http'] ?? 403),
+                (string) ($armada['errorCode'] ?? 'CSLAB409'),
+                (string) ($armada['message'] ?? ''),
+                $rota
+            );
+        }
+
+        $status = strtoupper((string) ($charge['status'] ?? ''));
+
+        if (in_array($status, ['PAID', 'CONFIRMED'], true)) {
+            return self::chargeCancelRefusalResponse(400, 'CSLAB409', 'Cobrança já paga — não pode ser cancelada.', $rota);
+        }
+
+        if (in_array($status, ['CANCELLED', 'CANCELED'], true)) {
+            return self::chargeCancelRefusalResponse(400, 'CSLAB409', 'Cobrança já cancelada.', $rota);
+        }
+
+        return null;
+    }
+
+    private static function chargeCancelRefusalResponse(int $http, string $errorCode, string $message, string $rota): array
+    {
+        if ($http === 403) {
+            // Literal do medido: sem envelope Celcoin, sem version.
+            return ['http' => 403, 'body' => ['statusCode' => 403, 'message' => 'Forbidden']];
+        }
+
+        return ['http' => 400, 'body' => [
+            // 1.2.0 é a do erro V1 medido (CDE001); a V2 segue a dos outros erros daqui.
+            'version' => $rota === 'v1' ? '1.2.0' : '1.0.0',
+            'status' => 'ERROR',
+            'error' => ['errorCode' => $errorCode, 'message' => $message],
+        ]];
+    }
+
+    private static function chargeRefusalView(array $localizada, ?array $armada): array
+    {
+        return [
+            'transactionId' => $localizada['transactionId'],
+            'externalId' => (string) ($localizada['charge']['externalId'] ?? ''),
+            'statusCobranca' => (string) ($localizada['charge']['status'] ?? 'PENDING'),
+            'recusaArmada' => $armada === null ? null : array_diff_key($armada, ['transactionId' => true]),
+            'aviso' => 'Gatilho do simulador — não existe na Celcoin. A forma da recusa é INFERIDA (docs/scenarios.md §10).',
+        ];
+    }
+
+    /** Mesmo "não achei" do `/pagar`, para os gatilhos de cobrança falarem igual. */
+    private static function chargeTriggerNotFound(): array
+    {
+        return [
+            'status' => 'ERROR',
+            'version' => '1.0.0',
+            'error' => ['errorCode' => 'CIE999', 'message' => 'Cobrança não encontrada.'],
+        ];
     }
 
     private static function chargeRecordByExternalId(string $externalId): array|false

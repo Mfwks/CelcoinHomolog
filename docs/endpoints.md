@@ -18,6 +18,7 @@ O microframework não restringe método HTTP no roteador; o método aceito é de
 | `/cslabs/webhook/dispatch`     | `api/webhook-dispatch`      | Dispara um webhook. **Síncrono por padrão**: entrega e devolve o desfecho (502 se o destino recusar). `{"async":true}` agenda. |
 | `/cslabs/webhook/flush`        | `api/webhook-flush`         | Drena os webhooks agendados, entregando na hora. Escopado por `client_id` — use o bearer do **dono**. |
 | `/cslabs/webhook/diagnostico`  | `api/webhook-diagnostico`   | Como este host entrega webhook: binário de CLI, `disable_functions`, `finish_request`, impedimentos do worker. |
+| `/cslabs/charge/{ref}/armar-recusa-cancelamento` | `api/charge-armar-recusa` | `POST {"http":403\|400}` arma a recusa do **próximo** `DELETE` da cobrança (V1 ou V2), uso único; `GET` consulta; `DELETE` desarma. Ver `docs/scenarios.md` §10. |
 
 ⚠️ As linhas de gatilho e as três de webhook **não existem na Celcoin**. Os gatilhos
 substituem quem paga (o pagador do Pix, o sacado do boleto), que no mock não existe; as de
