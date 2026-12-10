@@ -78,6 +78,39 @@ contendo palavra-chave dispara o cenário.
 
 Exemplo: `erro@pix.com`, `fraude@pix.com`, `+5511999990404`.
 
+### 2.1 Em campo de identificador, só palavra inteira (desde 10/12/2026)
+
+A tabela acima casa por **substring** nos campos de **texto livre**: chave Pix,
+`description`, `scenario`/`mockScenario`/`mock_scenario`, `reason`, `fullName`,
+`businessName` e nome de arquivo do KYC.
+
+Nos campos de **identificador**, que o app gera e ninguém digita, a palavra-chave
+só casa como **palavra inteira**, delimitada por início/fim ou por caractere não
+alfanumérico. Esses campos são `clientCode`, `clientRequestId`, `externalId`,
+`documentNumber`, `account` e `transactionId`
+(`Cslabs::SCENARIO_IDENTIFIER_FIELDS`).
+
+| valor no identificador | casa? | por quê |
+|---|---|---|
+| `404` | ✅ `not_found` | o valor inteiro é a palavra |
+| `qa-teste-blocked-1` | ✅ `blocked` | `blocked` delimitado por hífens |
+| `teste-500-x` | ✅ `error` | `500` delimitado por hífens |
+| `T00003404` (TED V2, id 3404) | ❌ | `404` colado em `3` |
+| `T-0006404` (TED V1, id 6404) | ❌ | `404` colado em `6` |
+| `Terro-0000001` (TED V1, `DB_name` "erro…") | ❌ | `erro` colado em `T` |
+| `0000010404` (charge, id 10404) | ❌ | `404` colado em `0` |
+
+**Por quê.** O `clientCode` da TED é `T` + id (V2: `T` + 8 dígitos; V1: `T` + 4
+letras do `DB_name` + `-` + 7 dígitos). O `T` tirava o valor da guarda de 28/08
+("só dígitos casa por igualdade", §8), e o match voltava a ser por substring.
+Resultado: a TED de id 3404 vinha `not_found`; as de 3500–3509, 4500–4509 e
+5000–5009 vinham `error`; e uma instância cujo `DB_name` começasse com "erro" ou
+"fail" teria **todas** as TEDs V1 recusadas. É o achado A-04 da B-QA (LGR-008, linha
+V2, 10/12/2026). Regressão em `tests/scenario_identifier_smoke.php`.
+
+Para forçar cenário numa TED, use `description` (texto livre) ou o valor mágico
+(§1).
+
 ## 3. Convenção do nome do arquivo (KYC fileupload)
 
 `POST /celcoinkyc/document/v1/fileupload` não tem `amount` nem chave Pix — o
@@ -623,7 +656,7 @@ curl -X DELETE "$BASE/api-integration-baas-webservice/v1/charge/qa-teste-blocked
 # → HTTP 403 {"status":"ERROR","error":{"errorCode":"CSLAB423",…},"version":"1.2.0"}
 ```
 
-⚠️ **Palavra-chave, não hífen.** `qa-teste-comum-1` não vira cenário nenhum.
+⚠️ **Palavra-chave como palavra inteira, não hífen.** `qa-teste-comum-1` não vira cenário nenhum, e `qa-testeblocked1` também não (§2.1).
 
 ### A armadilha que isto desenterrou
 
@@ -640,6 +673,11 @@ por substring. Quem digita `404` num campo de cenário continua pedindo `not_fou
 quem manda `0000010404` como identificador, não. É a mesma armadilha que obrigou o
 magic-cents a valer só abaixo de R$ 1,00 (seção 1) — lá se restringiu o domínio do
 match, aqui a forma dele.
+
+**Ampliado em 10/12** (§2.1): a guarda de dígitos não cobria identificador com
+letra, como o `clientCode` `T00003404` da TED. Hoje todo campo de identificador casa
+só por palavra inteira, e a regra "só dígitos → igualdade" virou caso particular
+dela.
 
 ### Cobertura
 

@@ -475,7 +475,17 @@ class Cslabs
         ];
     }
 
-    public static function scenarioFromValue(mixed $value, string $default = 'success'): string
+    /*
+     * Campos de IDENTIFICADOR — gerados pelo app, não digitados por quem testa.
+     * Neles a palavra-chave só casa como PALAVRA INTEIRA (delimitada por início/fim
+     * ou caractere não alfanumérico), nunca como substring. Ver o comentário em
+     * scenarioFromValue e docs/scenarios.md §2.1.
+     */
+    public const SCENARIO_IDENTIFIER_FIELDS = [
+        'clientCode', 'clientRequestId', 'externalId', 'documentNumber', 'account', 'transactionId',
+    ];
+
+    public static function scenarioFromValue(mixed $value, string $default = 'success', bool $identificador = false): string
     {
         $text = strtolower(trim((string) $value));
 
@@ -515,8 +525,32 @@ class Cslabs
          */
         $soDigitos = $text !== '' && ctype_digit($text);
 
+        /*
+         * ⚠️ Em campo de IDENTIFICADOR, a palavra-chave só casa como PALAVRA INTEIRA.
+         *
+         * A guarda de dígitos acima não bastou: o clientCode da TED V2 é
+         * `T` + id com 8 dígitos (`T00003404`) e o da V1 é `T<4 letras do DB_name>-`
+         * + 7 dígitos (`T-0006404`, `Terro-0000001`). O `T` tira o valor da forma
+         * "só dígitos" e o match voltava a ser por substring: a TED 3404 vinha
+         * not_found, as 3500–3509 vinham error, e uma instância cujo DB_name
+         * começasse com "erro"/"fail" teria TODAS as TEDs V1 recusadas. Achado A-04
+         * da B-QA (LGR-008, 10/12/2026).
+         *
+         * Palavra inteira, e não igualdade pura, porque o cenário deliberado por
+         * identificador é uso documentado: `bqa-teste-blocked-<run>` como
+         * externalId da charge V1 (docs/scenarios.md §8, charge_v1_smoke). Esse
+         * continua casando; `T00003404` e `Terro-0000001` não. Valor só de dígitos
+         * cai na mesma regra (`0000010404` não casa, `404` casa).
+         */
         foreach ($map as $scenario => $needles) {
             foreach ($needles as $needle) {
+                if ($identificador) {
+                    if (preg_match('/(?<![a-z0-9])' . preg_quote($needle, '/') . '(?![a-z0-9])/', $text)) {
+                        return $scenario;
+                    }
+                    continue;
+                }
+
                 if ($soDigitos ? $text === $needle : str_contains($text, $needle)) {
                     return $scenario;
                 }
@@ -545,7 +579,8 @@ class Cslabs
                 continue;
             }
 
-            $scenario = self::scenarioFromValue($value, '');
+            $campo = substr(strrchr('.' . $field, '.'), 1);
+            $scenario = self::scenarioFromValue($value, '', in_array($campo, self::SCENARIO_IDENTIFIER_FIELDS, true));
 
             if ($scenario !== '') {
                 return self::rememberScenario($scenario);
@@ -3140,14 +3175,15 @@ class Cslabs
      * Cenário deliberado pelo próprio externalId, para o teste negativo que não
      * dá para semear (cobrança viva que a política recusa cancelar).
      *
-     * Não precisa de guarda contra id real: `scenarioFromValue` só casa needle
-     * numérico por igualdade, então `0000010404` NÃO vira not_found. A guarda
-     * está lá, e não aqui, porque a colisão nunca foi só desta rota — ver o
-     * comentário longo em scenarioFromValue.
+     * Não precisa de guarda contra id real: como identificador, o externalId só
+     * casa palavra-chave como PALAVRA INTEIRA, então `0000010404` NÃO vira
+     * not_found e `bqa-teste-blocked-<run>` vira blocked. A guarda está lá, e não
+     * aqui, porque a colisão nunca foi só desta rota — ver os comentários em
+     * scenarioFromValue.
      */
     private static function chargeV1Scenario(string $externalId): string
     {
-        return self::scenarioFromValue($externalId, '');
+        return self::scenarioFromValue($externalId, '', true);
     }
 
     private static function chargeV1ScenarioError(string $scenario): array
