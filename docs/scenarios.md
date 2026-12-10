@@ -76,7 +76,16 @@ contendo palavra-chave dispara o cenário.
 | `404`, `notfound`, `inexistente`, `naoencontrado`    | `not_found`  |
 | `bloqueio`, `bloqueado`, `blocked`                   | `blocked`    |
 
-Exemplo: `erro@pix.com`, `fraude@pix.com`, `+5511999990404`.
+Exemplo: `erro@pix.com`, `fraude@pix.com`, `404@pix.com`, `chave-inexistente`.
+
+⚠️ **Desde 10/12/2026, só e-mail e texto livre.** Chave com **forma de
+identificador** (EVP, CPF, CNPJ, telefone `+55…`; `Cslabs::pixKeyIsIdentifier`)
+segue a regra de identificador da §2.1. Uma EVP real (32 dígitos hexadecimais)
+contém `404` ou `500` em ~1 de cada 70 chaves, e a consulta DICT falhava em homolog
+sem ninguém ter pedido cenário. O exemplo antigo `+5511999990404` **deixou de
+disparar** `not_found`. Para forçar o cenário, use e-mail (`404@pix.com`). Quem
+digita `404` puro como chave continua pedindo `not_found`. Regressão em
+`tests/pix_key_scenario_smoke.php`.
 
 ### 2.1 Em campo de identificador, só palavra inteira (desde 10/12/2026)
 
@@ -99,6 +108,7 @@ alfanumérico. Esses campos são `clientCode`, `clientRequestId`, `externalId`,
 | `T-0006404` (TED V1, id 6404) | ❌ | `404` colado em `6` |
 | `Terro-0000001` (TED V1, `DB_name` "erro…") | ❌ | `erro` colado em `T` |
 | `0000010404` (charge, id 10404) | ❌ | `404` colado em `0` |
+| `404.123.456-78` (CPF formatado) | ❌ | só dígitos e pontuação → compara os **dígitos** por igualdade |
 
 **Por quê.** O `clientCode` da TED é `T` + id (V2: `T` + 8 dígitos; V1: `T` + 4
 letras do `DB_name` + `-` + 7 dígitos). O `T` tirava o valor da guarda de 28/08

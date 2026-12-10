@@ -542,6 +542,17 @@ class Cslabs
          * continua casando; `T00003404` e `Terro-0000001` não. Valor só de dígitos
          * cai na mesma regra (`0000010404` não casa, `404` casa).
          */
+        /*
+         * Identificador numérico com pontuação (`404.123.456-78`, `+5511999990404`,
+         * `12.345.500/0001-99`) compara pelos DÍGITOS, por igualdade. Senão o ponto
+         * do CPF viraria delimitador de palavra e o "404" casaria.
+         */
+        if ($identificador && preg_match('/^[\d.\-\/\s+]+$/', $text)) {
+            $text = preg_replace('/\D+/', '', $text);
+            $soDigitos = true;
+            $identificador = false;
+        }
+
         foreach ($map as $scenario => $needles) {
             foreach ($needles as $needle) {
                 if ($identificador) {
@@ -580,7 +591,9 @@ class Cslabs
             }
 
             $campo = substr(strrchr('.' . $field, '.'), 1);
-            $scenario = self::scenarioFromValue($value, '', in_array($campo, self::SCENARIO_IDENTIFIER_FIELDS, true));
+            $identificador = in_array($campo, self::SCENARIO_IDENTIFIER_FIELDS, true)
+                || (in_array($campo, ['key', 'pixKey'], true) && self::pixKeyIsIdentifier($value));
+            $scenario = self::scenarioFromValue($value, '', $identificador);
 
             if ($scenario !== '') {
                 return self::rememberScenario($scenario);
@@ -818,6 +831,45 @@ class Cslabs
         return 'evp';
     }
 
+    /*
+     * A chave Pix tem FORMA de identificador (EVP, CPF, CNPJ, telefone)?
+     *
+     * A convenção da §2 (palavra-chave por substring na chave) foi pensada para
+     * e-mail e texto digitado (`erro@pix.com`). Numa EVP de verdade — 32 dígitos
+     * hexadecimais — a chance de conter "404" ou "500" é de ~1 em 70 chaves: uma
+     * consulta DICT falhava em homolog sem ninguém ter pedido cenário. Mesma
+     * classe do A-04 (clientCode da TED); pedido da B-QA em 10/12/2026.
+     *
+     * Chave com forma de identificador casa só por PALAVRA INTEIRA (ver
+     * scenarioFromValue). E-mail e qualquer outro texto seguem por substring.
+     * Não reaproveita `pixKeyType` porque lá o `evp` é o balde do "resto", e aqui
+     * texto livre não pode cair como identificador.
+     */
+    public static function pixKeyIsIdentifier(mixed $key): bool
+    {
+        if (!is_scalar($key)) {
+            return false;
+        }
+
+        $k = strtolower(trim((string) $key));
+
+        if ($k === '' || str_contains($k, '@')) {
+            return false;
+        }
+
+        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $k)
+            || preg_match('/^[0-9a-f]{32}$/', $k)) {
+            return true; // EVP
+        }
+
+        if (preg_match('/^\+\d{12,13}$/', $k)) {
+            return true; // telefone
+        }
+
+        return preg_match('/^[\d.\-\/]+$/', $k) === 1
+            && in_array(strlen(preg_replace('/\D+/', '', $k)), [11, 14], true); // CPF / CNPJ
+    }
+
     public static function pixKeyOwnerDocument(string $key, ?string $fallback = null): string
     {
         $digits = preg_replace('/\D+/', '', $key);
@@ -832,7 +884,7 @@ class Cslabs
     public static function pixDictResponse(string $key, ?string $ownerTaxId = null): array
     {
         $key = trim($key) !== '' ? trim($key) : 'ok@pix.com';
-        $scenario = self::scenarioFromValue($key);
+        $scenario = self::scenarioFromValue($key, 'success', self::pixKeyIsIdentifier($key));
 
         if ($scenario !== 'success') {
             return self::pixDictError($scenario);
