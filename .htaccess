@@ -2,6 +2,10 @@
 Options All -Indexes
 RewriteEngine On
 
+# Anotações internas não saem pela web. Só arquivo que existe: chave Pix terminada em .md segue para a API.
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule \.md$ - [F,NC,L]
+
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 

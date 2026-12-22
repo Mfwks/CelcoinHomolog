@@ -119,7 +119,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--border);color
 <section class="intro" id="intro">
 <h2>Referência de uso da API</h2>
 <p>Este documento descreve as rotas que o <strong>CelcoinHomolog</strong> simula. Use-o como referência durante a integração: cada endpoint traz método, path, propósito, shape do request e da resposta, webhook disparado (quando aplicável) e os <em>cenários de erro</em> que você pode acionar de forma determinística.</p>
-<p>O ambiente <strong>não</strong> conversa com a Celcoin real — todas as respostas são geradas localmente. Catálogo bruto de rotas: <a href="endpoints.md"><code>docs/endpoints.md</code></a> (fonte da verdade: <code>app/web.php</code>). Cenários de teste: <a href="scenarios.md"><code>docs/scenarios.md</code></a>.</p>
+<p>O ambiente <strong>não</strong> conversa com a Celcoin real — todas as respostas são geradas localmente.</p>
 </section>
 
 <section id="como-rodar">
@@ -195,7 +195,6 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--border);color
 <strong>2. Convenção da chave PIX</strong> — para endpoints sem <code>amount</code> (DICT, onboarding, account/check), trechos na chave PIX disparam cenário: <code>erro@</code>/<code>error@</code>/<code>500@</code> → error · <code>falha@</code>/<code>failed@</code> → failed · <code>fraude@</code>/<code>fraud@</code>/<code>suspeita@</code> → fraud · <code>404@</code>/<code>notfound@</code>/<code>inexistente@</code> → not_found · <code>bloqueado@</code>/<code>blocked@</code> → blocked.
 </div>
 
-<p>Detalhes e internals em <a href="scenarios.md"><code>docs/scenarios.md</code></a>.</p>
 </section>
 
 <section id="webhooks-overview">
@@ -1254,8 +1253,7 @@ ou ?Account=…</code></div><div><h4>Response 200</h4><code>{
 </section>
 
 <footer>
-<p>Fonte da verdade: <a href="../app/web.php"><code>app/web.php</code></a>. Para divergências entre este doc e o código, vale o código — atualize este HTML.</p>
-<p>Catálogo bruto: <a href="endpoints.md">endpoints.md</a> · Cenários de teste: <a href="scenarios.md">scenarios.md</a> · Arquitetura: <a href="architecture.md">architecture.md</a> · Convenções: <a href="conventions.md">conventions.md</a></p>
+<p>Se esta página e o simulador divergirem, vale o simulador.</p>
 </footer>
 
 </main>
