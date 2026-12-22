@@ -108,6 +108,8 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--border);color
       <li><a href="#account">Account Manager</a></li>
       <li><a href="#webhook">Webhook Manager</a></li>
       <li><a href="#relatorios">Relatórios / Conciliação</a></li>
+      <li><a href="#v2">Rotas V2 e recarga</a></li>
+      <li><a href="#gatilhos">Gatilhos do simulador</a></li>
     </ul>
   </nav>
 </aside>
@@ -1193,6 +1195,64 @@ ou ?Account=…</code></div><div><h4>Response 200</h4><code>{
 
 </section>
 
+<section class="domain" id="v2">
+<h2>Rotas V2 e recarga</h2>
+<table>
+<thead><tr><th>Rota</th><th>O que é</th></tr></thead>
+<tbody>
+<tr><td><code>/api-integration-baas-webservice/v1/charge/{externalId}</code></td><td><code>GET</code> consulta e <code>DELETE</code> cancela a cobrança por <code>externalId</code></td></tr>
+<tr><td><code>/baas/v2/account/status</code></td><td>igual a <code>/baas-accountmanager/v1/account/status</code></td></tr>
+<tr><td><code>/baas/v2/account/close</code></td><td>igual a <code>/baas-accountmanager/v1/account/close</code></td></tr>
+<tr><td><code>/baas/v2/wallet/balance</code></td><td>igual a <code>/baas-walletreports/v1/wallet/balance</code></td></tr>
+<tr><td><code>/baas/v2/wallet/dayBalance</code></td><td>saldo do dia</td></tr>
+<tr><td><code>/baas/v2/wallet/entry/{account}</code></td><td>lançamento manual, igual à rota v1</td></tr>
+<tr><td><code>/baas/v2/wallet/internal/transfer</code></td><td>transferência interna</td></tr>
+<tr><td><code>/baas/v2/wallet/internal/transfer/status</code></td><td>status da transferência interna</td></tr>
+<tr><td><code>/baas/v2/pix/reverse</code></td><td>devolução de Pix</td></tr>
+<tr><td><code>/pix/v1/emv/full</code></td><td>igual a <code>/pix/v1/emv</code></td></tr>
+<tr><td><code>/pix/v2/receivement/v2/status</code></td><td>status de Pix recebido</td></tr>
+<tr><td><code>/baas/v2/pix/dict/entry/{key}</code></td><td><code>GET</code> lista as chaves da conta, <code>DELETE</code> exclui, <code>POST</code> com <code>otp</code> ou <code>confirm</code> valida a posse</td></tr>
+<tr><td><code>/baas/v2/pix/dict/claim</code></td><td>abrir reivindicação ou portabilidade</td></tr>
+<tr><td><code>/baas/v2/pix/dict/claim/list</code></td><td>listar</td></tr>
+<tr><td><code>/baas/v2/pix/dict/claim/confirm</code></td><td>confirmar</td></tr>
+<tr><td><code>/baas/v2/pix/dict/claim/cancel</code></td><td>cancelar</td></tr>
+<tr><td><code>/baas/v2/pix/dict/claim/{id}</code></td><td>consultar uma</td></tr>
+<tr><td><code>/baas/v2/charge/pdf/{id}</code></td><td>PDF da cobrança</td></tr>
+<tr><td><code>/baas/v2/webhook/subscription</code></td><td>inscrições de webhook</td></tr>
+<tr><td><code>/baas/v2/webhook/subscription/entity</code></td><td>inscrições de webhook</td></tr>
+<tr><td><code>/baas/v2/webhook/subscription/{entity}</code></td><td>inscrição de uma entidade</td></tr>
+<tr><td><code>/baas-webhookmanager/v1/webhook/subscription/entity</code></td><td>inscrições de webhook (v1)</td></tr>
+<tr><td><code>/baas/v2/webhook/replay/{entity}</code></td><td>reenvio de webhooks</td></tr>
+<tr><td><code>/baas/v2/webhook/replay/{entity}/details</code></td><td>detalhes do reenvio</td></tr>
+<tr><td><code>/v5/transactions/topups</code></td><td>recarga</td></tr>
+<tr><td><code>/v5/transactions/topups/providers</code></td><td>operadoras</td></tr>
+<tr><td><code>/v5/transactions/topups/provider-values</code></td><td>valores por operadora</td></tr>
+<tr><td><code>/v5/transactions/topups/status-consult</code></td><td>status da recarga</td></tr>
+<tr><td><code>/v5/transactions/topups/{transactionId}/capture</code></td><td>confirmar a recarga</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="domain" id="gatilhos">
+<h2>Gatilhos do simulador</h2>
+<p>Não existem na Celcoin. Substituem quem paga e ajudam a testar webhooks.</p>
+<table>
+<thead><tr><th>Rota</th><th>O que é</th></tr></thead>
+<tbody>
+<tr><td><code>/pixqrcode/novo</code></td><td>gerar um QR de teste</td></tr>
+<tr><td><code>/pixqrcode/v2/{locationId}</code></td><td>a URL impressa no QR dinâmico</td></tr>
+<tr><td><code>/pixqrcode/v2/{locationId}/imagem</code></td><td>imagem do QR</td></tr>
+<tr><td><code>/pixqrcode/v2/{locationId}/ver</code></td><td>página do QR</td></tr>
+<tr><td><code>/pixqrcode/v2/{locationId}/pagar</code></td><td>paga o QR e emite <code>pix-payment-in</code></td></tr>
+<tr><td><code>/baas/v2/charge/{txid}/pagar</code></td><td>paga a cobrança e emite <code>charge-in</code></td></tr>
+<tr><td><code>/cslabs/charge/{ref}/armar-recusa-cancelamento</code></td><td>faz o próximo cancelamento da cobrança ser recusado</td></tr>
+<tr><td><code>/cslabs/webhook/flush</code></td><td>entrega na hora os webhooks agendados</td></tr>
+<tr><td><code>/cslabs/webhook/diagnostico</code></td><td>como este servidor entrega webhooks</td></tr>
+<tr><td><code>/shots/{identifier}/</code></td><td>painel com as chamadas recebidas</td></tr>
+</tbody>
+</table>
+</section>
+
 <footer>
 <p>Fonte da verdade: <a href="../app/web.php"><code>app/web.php</code></a>. Para divergências entre este doc e o código, vale o código — atualize este HTML.</p>
 <p>Catálogo bruto: <a href="endpoints.md">endpoints.md</a> · Cenários de teste: <a href="scenarios.md">scenarios.md</a> · Arquitetura: <a href="architecture.md">architecture.md</a> · Convenções: <a href="conventions.md">conventions.md</a></p>
@@ -1204,7 +1264,7 @@ ou ?Account=…</code></div><div><h4>Response 200</h4><code>{
 <script>
 (function(){
   const filter = document.getElementById('filter');
-  const all = Array.from(document.querySelectorAll('article.endpoint'));
+  const all = Array.from(document.querySelectorAll('article.endpoint, section.domain tbody tr'));
   const sections = Array.from(document.querySelectorAll('section.domain'));
   filter.addEventListener('input', () => {
     const q = filter.value.toLowerCase().trim();
@@ -1218,7 +1278,7 @@ ou ?Account=…</code></div><div><h4>Response 200</h4><code>{
       e.classList.toggle('hidden-by-filter', !hit);
     });
     sections.forEach(s => {
-      const any = Array.from(s.querySelectorAll('article.endpoint')).some(e => !e.classList.contains('hidden-by-filter'));
+      const any = Array.from(s.querySelectorAll('article.endpoint, tbody tr')).some(e => !e.classList.contains('hidden-by-filter'));
       s.classList.toggle('empty-section', !any);
     });
   });
