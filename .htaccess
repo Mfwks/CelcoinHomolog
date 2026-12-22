@@ -6,6 +6,9 @@ RewriteEngine On
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule \.md$ - [F,NC,L]
 
+# Teste aberto no navegador executaria no servidor.
+RewriteRule ^tests(/|$) - [F,NC,L]
+
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 
