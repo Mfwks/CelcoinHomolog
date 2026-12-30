@@ -4,6 +4,7 @@
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+abertura.lock
 tests/tmp_smoke/
 
 vendor

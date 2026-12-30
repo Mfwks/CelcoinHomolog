@@ -16,8 +16,8 @@ class Db
         }
 
         $dir = defined('TMP') ? TMP . 'cslabs' : sys_get_temp_dir() . '/cslabs';
-        if (!is_dir($dir)) {
-            mkdir($dir, 0775, true);
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException("Não foi possível criar {$dir}.");
         }
 
         $dsn = 'sqlite:' . $dir . '/cslabs.sqlite';
@@ -32,15 +32,23 @@ class Db
             throw new \RuntimeException('SQLite indisponível: ' . $e->getMessage(), 0, $e);
         }
 
-        $pdo->exec('PRAGMA journal_mode = WAL');
-        $pdo->exec('PRAGMA synchronous = NORMAL');
         $pdo->exec('PRAGMA busy_timeout = 5000');
+        $pdo->exec('PRAGMA synchronous = NORMAL');
         $pdo->exec('PRAGMA foreign_keys = ON');
 
-        self::$pdo = $pdo;
-        self::ensureSchema($pdo);
+        # Trocar para WAL um banco recém-criado falha na hora se outro processo faz o mesmo:
+        # o busy_timeout não vale para essa troca. O flock põe os processos em fila.
+        $trava = fopen($dir . '/abertura.lock', 'c');
+        flock($trava, LOCK_EX);
 
-        return $pdo;
+        try {
+            $pdo->exec('PRAGMA journal_mode = WAL');
+            self::ensureSchema($pdo);
+        } finally {
+            fclose($trava);
+        }
+
+        return self::$pdo = $pdo;
     }
 
     public static function transaction(callable $work): mixed
